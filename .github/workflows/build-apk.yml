@@ -1,0 +1,77 @@
+name: Build Qingya Ledger Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    name: Test & Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. 拉取源码
+        uses: actions/checkout@v4
+
+      - name: 2. 安装 Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 3. 安装前端依赖
+        run: npm ci
+
+      - name: 4. 前端类型检查、单元测试与生产构建
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: 5. 同步前端资源到 Capacitor Android 工程
+        run: npx cap sync android
+
+      - name: 6. 安装 Java 21 (JDK)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: 7. 启用 Gradle 缓存
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: 8. 运行安卓原生 JUnit 单元测试
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --stacktrace
+
+      - name: 9. 编译可直接安装的安卓 APK
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: 10. 自动验货 APK 权限与产物完整性
+        run: |
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$APK_PATH"
+          cp "$APK_PATH" qingya-ledger.apk
+          ls -lh qingya-ledger.apk
+
+          AAPT2=$(find "${ANDROID_HOME}/build-tools" -name aapt2 | sort -V | tail -n 1)
+          echo "=== APK 实际声明权限清单 ==="
+          "$AAPT2" dump permissions qingya-ledger.apk
+
+          if "$AAPT2" dump permissions qingya-ledger.apk | grep -E "READ_SMS|RECEIVE_SMS"; then
+            echo "ERROR: 检测到不允许的短信权限！"
+            exit 1
+          fi
+          echo "OK: 权限校验通过（零短信权限）"
+
+      - name: 11. 上传可下载安装的 APK 安装包
+        uses: actions/upload-artifact@v4
+        with:
+          name: qingya-ledger-apk
+          path: qingya-ledger.apk
+          retention-days: 90
+          if-no-files-found: error

@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">青芽记账</string>
+    <string name="title_activity_main">青芽记账</string>
+    <string name="package_name">com.qingya.ledger</string>
+    <string name="custom_url_scheme">com.qingya.ledger</string>
+    <string name="notification_service_label">青芽自动记账 · 通知监听</string>
+    <string name="accessibility_service_label">青芽自动记账 · 支付读屏</string>
+    <string name="accessibility_service_description">仅在支付宝与微信的支付结果页面识别金额与商户，帮助你自动记账；不读取密码与聊天内容，所有数据仅保存在手机本地。</string>
+</resources>
