@@ -149,6 +149,7 @@ export default function App() {
             <ProfilePage
               monthlyBudget={store.state.monthlyBudget}
               autoBook={store.state.autoBook}
+              nativeDiagnostics={store.nativeDiagnostics}
               categories={store.state.categories}
               merchantRules={store.state.merchantRules}
               txCount={store.state.transactions.length}

@@ -13,13 +13,24 @@ export interface NativePermissionStatus {
   accessibilityService: boolean;
   overlayWindow: boolean;
   batteryOptimizationIgnored: boolean;
+  notificationServiceBound?: boolean;
+  accessibilityServiceBound?: boolean;
+  lastCaptureSummary?: string;
+}
+
+export interface NativeDiagnostics {
+  notificationServiceBound: boolean;
+  accessibilityServiceBound: boolean;
+  lastCaptureSummary: string;
 }
 
 export interface NativePaymentEvent {
+  id?: string;
   channel: Exclude<PaymentChannel, 'manual'>;
   rawText: string;
   detectedVia: 'notification' | 'accessibility';
   timestamp: number;
+  autoConfirmed?: boolean;
 }
 
 interface AutoBookPluginContract {
@@ -34,8 +45,8 @@ interface AutoBookPluginContract {
   }): Promise<void>;
   drainPendingSignals(): Promise<{ signals: NativePaymentEvent[] }>;
   addListener(
-    eventName: 'paymentDetected',
-    listenerFunc: (event: NativePaymentEvent) => void,
+    eventName: 'pendingSignalsAvailable' | 'appResumed',
+    listenerFunc: (event: { ts: number }) => void,
   ): Promise<PluginListenerHandle>;
 }
 
@@ -91,26 +102,27 @@ export async function consumePendingNativeSignals(): Promise<RawPaymentSignal[]>
       channel: item.channel,
       rawText: item.rawText,
       detectedVia: item.detectedVia,
+      autoConfirmed: Boolean(item.autoConfirmed),
     }));
   } catch {
     return [];
   }
 }
 
-export async function subscribeNativePaymentEvents(
-  onSignal: (signal: RawPaymentSignal) => void,
+export async function subscribeNativeLifecycleAndSignals(
+  onRefresh: () => void,
 ): Promise<() => void> {
   if (!isAndroidNative()) return () => {};
   try {
-    const handle = await AutoBookPlugin.addListener('paymentDetected', (ev) => {
-      onSignal({
-        channel: ev.channel,
-        rawText: ev.rawText,
-        detectedVia: ev.detectedVia,
-      });
+    const h1 = await AutoBookPlugin.addListener('appResumed', () => {
+      onRefresh();
+    });
+    const h2 = await AutoBookPlugin.addListener('pendingSignalsAvailable', () => {
+      onRefresh();
     });
     return () => {
-      void handle.remove();
+      void h1.remove();
+      void h2.remove();
     };
   } catch {
     return () => {};

@@ -33,17 +33,22 @@ public final class PaymentParser {
 
     // 明确交易行为关键词
     private static final Pattern TX_KEYWORDS = Pattern.compile(
-        "(支付成功|付款成功|交易成功|已支付|消费|扣款|付款|支出|收款|到账|入账|转账|微信支付凭证|支付宝付款)"
+        "(支付成功|付款成功|交易成功|交易提醒|已支付|消费|扣款|付款|支出|收款|到账|入账|转账|微信支付凭证|支付宝付款|一笔.*元)"
     );
 
-    // 明确噪音拦截关键词（防把聊天/验证码/活动广告误识别成消费）
-    private static final Pattern NOISE_KEYWORDS = Pattern.compile(
-        "(验证码|登录提醒|立减金待领取|优惠券|满减活动|好友申请|语音通话|视频通话|邀请你加入)"
+    // 仅过滤明确的“纯安全验证 / 语音通话”噪音，绝不误杀在真交易尾部附带“领话费券/优惠券”的支付宝通知
+    private static final Pattern HARD_NOISE_KEYWORDS = Pattern.compile(
+        "(验证码|登录提醒|好友申请|语音通话|视频通话|邀请你加入)"
     );
 
-    // 金额提取正则（同步前端 autoBookParser.ts 规则）
-    private static final Pattern AMOUNT_PATTERN = Pattern.compile(
-        "(?:[¥￥]\\s*|人民币\\s*|付款\\s*|支付\\s*|消费\\s*|支出\\s*|收款\\s*|入账\\s*|转出\\s*)(\\d{1,7}(?:\\.\\d{1,2})?)|(\\d{1,7}(?:\\.\\d{1,2})?)\\s*(?:元|块)"
+    // 优先匹配紧贴交易词或货币符号的金额（防止被尾部“领1元话费券”抢走匹配）
+    private static final Pattern PRIMARY_AMOUNT_PATTERN = Pattern.compile(
+        "(?:[¥￥]\\s*|人民币\\s*|已支付\\s*[¥￥]?\\s*|付款\\s*[¥￥]?\\s*|支付\\s*[¥￥]?\\s*|消费\\s*[¥￥]?\\s*|支出\\s*[¥￥]?\\s*|收款\\s*[¥￥]?\\s*|入账\\s*[¥￥]?\\s*|一笔\\s*)(\\d{1,7}(?:\\.\\d{1,2})?)"
+    );
+
+    // 兜底匹配“XX元 / XX块”
+    private static final Pattern FALLBACK_AMOUNT_PATTERN = Pattern.compile(
+        "(\\d{1,7}(?:\\.\\d{1,2})?)\\s*(?:元|块)"
     );
 
     private PaymentParser() {}
@@ -66,19 +71,18 @@ public final class PaymentParser {
         String combined = (safeTitle + " " + safeContent).trim();
         if (combined.isEmpty()) return null;
 
-        // 微信通知额外保护：仅处理标题/内容包含“微信支付”或“收款/转账”的系统支付消息，忽略普通好友聊天
+        // 微信通知额外保护：仅处理标题/内容包含“微信支付”或“收款助手”的支付消息，忽略普通好友聊天
         if ("wechat".equals(channel)) {
             boolean isWechatPayNotice = safeTitle.contains("微信支付")
                 || safeContent.contains("微信支付")
                 || safeTitle.contains("收款助手")
-                || safeContent.contains("已支付")
                 || safeContent.contains("收款到账");
             if (!isWechatPayNotice) {
                 return null;
             }
         }
 
-        if (NOISE_KEYWORDS.matcher(combined).find()) {
+        if (HARD_NOISE_KEYWORDS.matcher(combined).find()) {
             return null;
         }
         if (!TX_KEYWORDS.matcher(combined).find()) {
@@ -97,7 +101,7 @@ public final class PaymentParser {
         if (channel == null || screenText == null) return null;
         String cleaned = screenText.replaceAll("\\s+", " ").trim();
         if (cleaned.isEmpty()) return null;
-        if (NOISE_KEYWORDS.matcher(cleaned).find()) return null;
+        if (HARD_NOISE_KEYWORDS.matcher(cleaned).find()) return null;
 
         boolean hasResultAnchor = cleaned.contains("支付成功")
             || cleaned.contains("付款成功")
@@ -106,18 +110,24 @@ public final class PaymentParser {
         if (!hasResultAnchor) return null;
 
         if (extractAmountKey(cleaned) == null) return null;
-        // 截断超长页面文本，只保留前 180 字有效信息
         return cleaned.length() > 180 ? cleaned.substring(0, 180) : cleaned;
     }
 
     /**
-     * 提取规范化的两位小数金额字符串（例如 "2.00"），无效或 <= 0 返回 null
+     * 提取规范化的两位小数金额字符串（例如 "1.94"、"10.00"），无效或 <= 0 返回 null
      */
     public static String extractAmountKey(String text) {
         if (text == null || text.isEmpty()) return null;
-        Matcher m = AMOUNT_PATTERN.matcher(text);
-        if (!m.find()) return null;
-        String raw = m.group(1) != null ? m.group(1) : m.group(2);
+        String raw = null;
+        Matcher m1 = PRIMARY_AMOUNT_PATTERN.matcher(text);
+        if (m1.find()) {
+            raw = m1.group(1);
+        } else {
+            Matcher m2 = FALLBACK_AMOUNT_PATTERN.matcher(text);
+            if (m2.find()) {
+                raw = m2.group(1);
+            }
+        }
         if (raw == null) return null;
         try {
             double val = Double.parseDouble(raw);

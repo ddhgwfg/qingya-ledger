@@ -16,8 +16,9 @@ import {
   consumePendingNativeSignals,
   fetchNativePermissions,
   isAndroidNative,
-  subscribeNativePaymentEvents,
+  subscribeNativeLifecycleAndSignals,
   syncNativeAutoBookConfig,
+  type NativeDiagnostics,
 } from '../native/autoBookBridge';
 import { parsePaymentSignal, type RawPaymentSignal } from '../utils/autoBookParser';
 import { getNowTimeStr, getTodayStr, roundMoney } from '../utils/format';
@@ -79,6 +80,11 @@ export function useLedgerStore() {
   const [state, setState] = useState<LedgerState>(loadInitialState);
   const [pendingAutoQueue, setPendingAutoQueue] = useState<PendingAutoRecord[]>([]);
   const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [nativeDiagnostics, setNativeDiagnostics] = useState<NativeDiagnostics>({
+    notificationServiceBound: false,
+    accessibilityServiceBound: false,
+    lastCaptureSummary: '',
+  });
 
   useEffect(() => {
     try {
@@ -225,7 +231,7 @@ export function useLedgerStore() {
         return false;
       }
 
-      if (state.autoBook.mode === 'silent') {
+      if (state.autoBook.mode === 'silent' || signal.autoConfirmed) {
         const tx = addTransaction({
           type: parsed.type,
           amount: parsed.amount,
@@ -238,7 +244,7 @@ export function useLedgerStore() {
         const cat = state.categories.find((c) => c.id === parsed.categoryId);
         const sign = parsed.type === 'expense' ? '-' : '+';
         showToast(
-          `已静默入账 · ${cat?.name ?? '其他'} ${sign}${parsed.amount.toFixed(2)}`,
+          `已自动入账 · ${cat?.name ?? '其他'} ${sign}${parsed.amount.toFixed(2)}`,
           tx.id,
         );
       } else {
@@ -301,9 +307,19 @@ export function useLedgerStore() {
           ...prev,
           autoBook: {
             ...prev.autoBook,
-            permissions: perms,
+            permissions: {
+              notificationListener: perms.notificationListener,
+              accessibilityService: perms.accessibilityService,
+              overlayWindow: perms.overlayWindow,
+              batteryOptimizationIgnored: perms.batteryOptimizationIgnored,
+            },
           },
         }));
+        setNativeDiagnostics({
+          notificationServiceBound: Boolean(perms.notificationServiceBound),
+          accessibilityServiceBound: Boolean(perms.accessibilityServiceBound),
+          lastCaptureSummary: perms.lastCaptureSummary ?? '',
+        });
       }
       const queued = await consumePendingNativeSignals();
       for (const sig of queued) {
@@ -314,8 +330,8 @@ export function useLedgerStore() {
     void refreshNativeState();
 
     let unsubscribe = () => {};
-    void subscribeNativePaymentEvents((sig) => {
-      triggerPaymentSignal(sig);
+    void subscribeNativeLifecycleAndSignals(() => {
+      void refreshNativeState();
     }).then((fn) => {
       unsubscribe = fn;
     });
@@ -335,6 +351,7 @@ export function useLedgerStore() {
 
   return {
     state,
+    nativeDiagnostics,
     pendingAuto: pendingAutoQueue[0] ?? null,
     toast,
     dismissToast: () => setToast(null),

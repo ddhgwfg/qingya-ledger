@@ -10,6 +10,7 @@ export interface RawPaymentSignal {
   channel: Exclude<PaymentChannel, 'manual'>;
   rawText: string;
   detectedVia: 'notification' | 'accessibility';
+  autoConfirmed?: boolean;
 }
 
 export const CHANNEL_META: Record<
@@ -90,11 +91,12 @@ export function parsePaymentSignal(
   const text = signal.rawText.trim();
   if (!text) return null;
 
-  // 提取金额：兼容 "¥2.00"、"￥18.5"、"付款 2.00 元"、"消费人民币35.00元"、"支出 2 块"
-  const amountRegex =
-    /(?:[¥￥]\s*|人民币\s*|付款\s*|支付\s*|消费\s*|支出\s*|收款\s*|入账\s*|转出\s*)(\d{1,7}(?:\.\d{1,2})?)|(\d{1,7}(?:\.\d{1,2})?)\s*(?:元|块)/;
-  const match = text.match(amountRegex);
-  const rawNum = match?.[1] ?? match?.[2];
+  // 优先提取紧贴货币符号/交易词/“一笔”的真实交易额，避免尾部“领1元话费券”抢走匹配
+  const primaryAmountRegex =
+    /(?:[¥￥]\s*|人民币\s*|已支付\s*[¥￥]?\s*|付款\s*[¥￥]?\s*|支付\s*[¥￥]?\s*|消费\s*[¥￥]?\s*|支出\s*[¥￥]?\s*|收款\s*[¥￥]?\s*|入账\s*[¥￥]?\s*|转出\s*[¥￥]?\s*|一笔\s*)(\d{1,7}(?:\.\d{1,2})?)/;
+  const fallbackAmountRegex = /(\d{1,7}(?:\.\d{1,2})?)\s*(?:元|块)/;
+  const match = text.match(primaryAmountRegex) ?? text.match(fallbackAmountRegex);
+  const rawNum = match?.[1];
   if (!rawNum) return null;
 
   const amount = roundMoney(Number(rawNum));

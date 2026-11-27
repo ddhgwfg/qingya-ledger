@@ -9,6 +9,24 @@ import android.service.notification.StatusBarNotification;
  * 安卓系统通知栏监听服务（仅过滤白名单支付与银行 App 通知，不读取短信或聊天内容）
  */
 public class PaymentNotificationService extends NotificationListenerService {
+    private static volatile boolean connected = false;
+
+    public static boolean isConnected() {
+        return connected;
+    }
+
+    @Override
+    public void onListenerConnected() {
+        super.onListenerConnected();
+        connected = true;
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        connected = false;
+        super.onListenerDisconnected();
+    }
+
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         if (sbn == null) return;

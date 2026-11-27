@@ -25,11 +25,12 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Capacitor 原生插件：向前端暴露安卓自动记账权限检查、系统设置跳转、配置同步与实时支付事件
+ * Capacitor 原生插件：严格追踪前台生命周期、暴露真实系统权限、系统设置直达、配置同步与待记账队列消费
  */
 @CapacitorPlugin(name = "AutoBook")
 public class AutoBookPlugin extends Plugin {
     private static volatile WeakReference<AutoBookPlugin> activeInstance = new WeakReference<>(null);
+    private static volatile boolean foregroundResumed = false;
 
     @Override
     public void load() {
@@ -39,27 +40,36 @@ public class AutoBookPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        foregroundResumed = false;
         activeInstance = new WeakReference<>(null);
         super.handleOnDestroy();
     }
 
-    public static boolean emitPaymentIfActive(
-        String channel,
-        String rawText,
-        String detectedVia,
-        long timestamp
-    ) {
-        AutoBookPlugin plugin = activeInstance.get();
-        if (plugin == null || plugin.getBridge() == null) {
-            return false;
+    public static void setForegroundResumed(boolean resumed) {
+        foregroundResumed = resumed;
+        if (resumed) {
+            notifyAppResumed();
         }
+    }
+
+    public static boolean isForegroundResumed() {
+        return foregroundResumed && activeInstance.get() != null;
+    }
+
+    public static void notifyPendingSignalsAvailable() {
+        AutoBookPlugin plugin = activeInstance.get();
+        if (plugin == null || plugin.getBridge() == null) return;
         JSObject payload = new JSObject();
-        payload.put("channel", channel);
-        payload.put("rawText", rawText);
-        payload.put("detectedVia", detectedVia);
-        payload.put("timestamp", timestamp);
-        plugin.notifyListeners("paymentDetected", payload, true);
-        return true;
+        payload.put("ts", System.currentTimeMillis());
+        plugin.notifyListeners("pendingSignalsAvailable", payload, false);
+    }
+
+    public static void notifyAppResumed() {
+        AutoBookPlugin plugin = activeInstance.get();
+        if (plugin == null || plugin.getBridge() == null) return;
+        JSObject payload = new JSObject();
+        payload.put("ts", System.currentTimeMillis());
+        plugin.notifyListeners("appResumed", payload, false);
     }
 
     @PluginMethod
@@ -70,6 +80,9 @@ public class AutoBookPlugin extends Plugin {
         ret.put("accessibilityService", isAccessibilityServiceEnabled(ctx));
         ret.put("overlayWindow", isOverlayPermissionGranted(ctx));
         ret.put("batteryOptimizationIgnored", isBatteryOptimizationIgnored(ctx));
+        ret.put("notificationServiceBound", PaymentNotificationService.isConnected());
+        ret.put("accessibilityServiceBound", PaymentAccessibilityService.isConnected());
+        ret.put("lastCaptureSummary", AutoBookConfig.getLastCaptureSummary(ctx));
         call.resolve(ret);
     }
 
@@ -92,8 +105,10 @@ public class AutoBookPlugin extends Plugin {
                         Uri.parse("package:" + ctx.getPackageName())
                     );
                 } else {
-                    intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:" + ctx.getPackageName()));
+                    intent = new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + ctx.getPackageName())
+                    );
                 }
                 break;
             case "batteryOptimizationIgnored":

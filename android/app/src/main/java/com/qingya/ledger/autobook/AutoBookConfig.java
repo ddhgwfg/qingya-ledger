@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 原生侧自动记账配置、待消费队列与 10 秒双保险去重缓存（100% 本地 SharedPreferences 存储）
+ * 原生侧自动记账配置、持久化防丢队列、10 秒双保险去重与服务诊断状态
  */
 public final class AutoBookConfig {
     private static final String PREF_NAME = "qingya_autobook_prefs";
@@ -23,6 +23,7 @@ public final class AutoBookConfig {
     private static final String KEY_PENDING_QUEUE = "pending_signals_json";
     private static final String KEY_LAST_FP = "last_dedup_fp";
     private static final String KEY_LAST_TS = "last_dedup_ts";
+    private static final String KEY_LAST_CAPTURE_SUMMARY = "last_capture_summary";
 
     public static final long DEDUP_WINDOW_MS = 10_000L;
     private static final int MAX_QUEUE_SIZE = 50;
@@ -69,6 +70,14 @@ public final class AutoBookConfig {
         return false;
     }
 
+    public static void recordLastCaptureSummary(Context ctx, String summary) {
+        prefs(ctx).edit().putString(KEY_LAST_CAPTURE_SUMMARY, summary).apply();
+    }
+
+    public static String getLastCaptureSummary(Context ctx) {
+        return prefs(ctx).getString(KEY_LAST_CAPTURE_SUMMARY, "");
+    }
+
     /**
      * 双保险防重：10 秒内同渠道 + 同金额视为同一笔交易，避免通知栏和无障碍重复记账
      */
@@ -86,26 +95,29 @@ public final class AutoBookConfig {
         }
     }
 
-    public static void enqueueSignal(
+    public static String enqueueSignal(
         Context ctx,
         String channel,
         String rawText,
         String detectedVia,
-        long timestamp
+        long timestamp,
+        boolean autoConfirmed
     ) {
+        String id = "sig-" + timestamp + "-" + (int) (Math.random() * 10000);
         synchronized (LOCK) {
             SharedPreferences sp = prefs(ctx);
             String existing = sp.getString(KEY_PENDING_QUEUE, "[]");
             try {
                 JSONArray arr = new JSONArray(existing);
                 JSONObject item = new JSONObject();
+                item.put("id", id);
                 item.put("channel", channel);
                 item.put("rawText", rawText);
                 item.put("detectedVia", detectedVia);
                 item.put("timestamp", timestamp);
+                item.put("autoConfirmed", autoConfirmed);
                 arr.put(item);
 
-                // 防止队列无限增长
                 JSONArray trimmed = new JSONArray();
                 int start = Math.max(0, arr.length() - MAX_QUEUE_SIZE);
                 for (int i = start; i < arr.length(); i++) {
@@ -113,18 +125,57 @@ public final class AutoBookConfig {
                 }
                 sp.edit().putString(KEY_PENDING_QUEUE, trimmed.toString()).apply();
             } catch (JSONException ignored) {
-                // 队列损坏时重建单条
                 JSONArray fresh = new JSONArray();
                 try {
                     JSONObject item = new JSONObject();
+                    item.put("id", id);
                     item.put("channel", channel);
                     item.put("rawText", rawText);
                     item.put("detectedVia", detectedVia);
                     item.put("timestamp", timestamp);
+                    item.put("autoConfirmed", autoConfirmed);
                     fresh.put(item);
                     sp.edit().putString(KEY_PENDING_QUEUE, fresh.toString()).apply();
                 } catch (JSONException ignored2) {}
             }
+        }
+        return id;
+    }
+
+    public static void markSignalAutoConfirmed(Context ctx, String signalId) {
+        if (signalId == null) return;
+        synchronized (LOCK) {
+            SharedPreferences sp = prefs(ctx);
+            String existing = sp.getString(KEY_PENDING_QUEUE, "[]");
+            try {
+                JSONArray arr = new JSONArray(existing);
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item != null && signalId.equals(item.optString("id"))) {
+                        item.put("autoConfirmed", true);
+                    }
+                }
+                sp.edit().putString(KEY_PENDING_QUEUE, arr.toString()).apply();
+            } catch (JSONException ignored) {}
+        }
+    }
+
+    public static void removeSignalById(Context ctx, String signalId) {
+        if (signalId == null) return;
+        synchronized (LOCK) {
+            SharedPreferences sp = prefs(ctx);
+            String existing = sp.getString(KEY_PENDING_QUEUE, "[]");
+            try {
+                JSONArray arr = new JSONArray(existing);
+                JSONArray kept = new JSONArray();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item != null && !signalId.equals(item.optString("id"))) {
+                        kept.put(item);
+                    }
+                }
+                sp.edit().putString(KEY_PENDING_QUEUE, kept.toString()).apply();
+            } catch (JSONException ignored) {}
         }
     }
 

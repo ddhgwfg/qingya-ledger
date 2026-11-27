@@ -18,15 +18,26 @@ public class PaymentParserTest {
     }
 
     @Test
-    public void parsesAlipayAndBankNotifications() {
-        String alipayText = PaymentParser.extractNotificationPaymentText(
-            "alipay",
-            "支付宝交易提醒",
-            "您向校门口煎饼摊付款 ¥2.00"
+    public void parsesRealCapturedWechatAndAlipayNotifications() {
+        // 真实微信锁屏通知样本
+        String realWechat = PaymentParser.extractNotificationPaymentText(
+            "wechat",
+            "微信支付",
+            "[2条]微信支付: 已支付¥10.00"
         );
-        assertNotNull(alipayText);
-        assertEquals("2.00", PaymentParser.extractAmountKey(alipayText));
+        assertNotNull(realWechat);
+        assertEquals("10.00", PaymentParser.extractAmountKey(realWechat));
 
+        // 真实支付宝带话费券尾词的通知样本
+        String realAlipay = PaymentParser.extractNotificationPaymentText(
+            "alipay",
+            "交易提醒",
+            "你有一笔1.94元的支出，点击领1元话费券。使用花呗支付，请及时还款。"
+        );
+        assertNotNull(realAlipay);
+        assertEquals("1.94", PaymentParser.extractAmountKey(realAlipay));
+
+        // 招商银行通知样本
         String bankText = PaymentParser.extractNotificationPaymentText(
             "bank",
             "招商银行",
@@ -37,7 +48,7 @@ public class PaymentParserTest {
     }
 
     @Test
-    public void ignoresWechatChatAndMarketingNoise() {
+    public void ignoresWechatChatAndVerificationCodeNoise() {
         // 普通微信好友聊天提到金额绝不误记
         assertNull(PaymentParser.extractNotificationPaymentText(
             "wechat",
@@ -45,20 +56,11 @@ public class PaymentParserTest {
             "今天午饭消费了 25.00 元"
         ));
 
-        // 真实微信支付通知应正常识别
-        String wechatPay = PaymentParser.extractNotificationPaymentText(
-            "wechat",
-            "微信支付",
-            "微信支付凭证：向 瑞幸咖啡 付款 18.50 元"
-        );
-        assertNotNull(wechatPay);
-        assertEquals("18.50", PaymentParser.extractAmountKey(wechatPay));
-
-        // 验证码与优惠券营销通知应过滤
+        // 验证码登录提醒过滤
         assertNull(PaymentParser.extractNotificationPaymentText(
             "alipay",
             "支付宝安全提醒",
-            "您的登录验证码为 882134，消费满 10 元送立减金待领取"
+            "您的登录验证码为 882134，切勿泄露给他人"
         ));
     }
 
@@ -71,7 +73,7 @@ public class PaymentParserTest {
         assertNotNull(successScreen);
         assertEquals("2.00", PaymentParser.extractAmountKey(successScreen));
 
-        // 非支付成功页面（如普通账单列表或商品页）不触发
+        // 非支付成功页面不触发
         assertNull(PaymentParser.extractAccessibilityPaymentText(
             "alipay",
             "首页 扫一扫 付钱 余额 ¥128.00"

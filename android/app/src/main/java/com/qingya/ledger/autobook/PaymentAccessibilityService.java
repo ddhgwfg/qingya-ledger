@@ -1,6 +1,7 @@
 package com.qingya.ledger.autobook;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.Intent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -9,6 +10,23 @@ import android.view.accessibility.AccessibilityNodeInfo;
  */
 public class PaymentAccessibilityService extends AccessibilityService {
     private static final int MAX_NODE_VISIT = 120;
+    private static volatile boolean connected = false;
+
+    public static boolean isConnected() {
+        return connected;
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        connected = true;
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        connected = false;
+        return super.onUnbind(intent);
+    }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {

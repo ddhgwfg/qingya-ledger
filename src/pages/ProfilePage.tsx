@@ -17,12 +17,14 @@ import {
   isAndroidNative,
   openNativePermissionSettings,
   type AndroidPermissionKey,
+  type NativeDiagnostics,
 } from '../native/autoBookBridge';
 import { formatMoney } from '../utils/format';
 
 interface ProfilePageProps {
   monthlyBudget: number | null;
   autoBook: AutoBookSettings;
+  nativeDiagnostics: NativeDiagnostics;
   categories: Category[];
   merchantRules: MerchantRule[];
   txCount: number;
@@ -37,6 +39,7 @@ interface ProfilePageProps {
 export function ProfilePage({
   monthlyBudget,
   autoBook,
+  nativeDiagnostics,
   categories,
   merchantRules,
   txCount,
@@ -300,6 +303,38 @@ export function ProfilePage({
             );
           })}
         </div>
+
+        {nativeAndroid && (
+          <div className="mt-3 pt-2.5 border-t border-[#F2F6F4] text-[11px] text-[#7A8E88] space-y-1">
+            <div>
+              实时运行状态：通知服务
+              <span
+                className={
+                  nativeDiagnostics.notificationServiceBound
+                    ? 'text-[#2D8A6F] font-medium'
+                    : 'text-[#D8744B] font-medium'
+                }
+              >
+                {nativeDiagnostics.notificationServiceBound ? '已连接' : '未连接'}
+              </span>
+              {' · '}无障碍服务
+              <span
+                className={
+                  nativeDiagnostics.accessibilityServiceBound
+                    ? 'text-[#2D8A6F] font-medium'
+                    : 'text-[#D8744B] font-medium'
+                }
+              >
+                {nativeDiagnostics.accessibilityServiceBound ? '已连接' : '未连接'}
+              </span>
+            </div>
+            {nativeDiagnostics.lastCaptureSummary && (
+              <div className="truncate">
+                最近捕获：{nativeDiagnostics.lastCaptureSummary}
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* 商户自动归类关键词 */}

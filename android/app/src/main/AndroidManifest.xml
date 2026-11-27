@@ -35,22 +35,28 @@
 
         </activity>
 
-        <!-- 通知栏监听服务：仅解析白名单支付与银行通知 -->
+        <!--
+            通知栏监听服务：Android 12+ 必须设置 android:exported="true"
+            系统通过 android:permission="BIND_NOTIFICATION_LISTENER_SERVICE" 保护仅允许系统进程绑定
+        -->
         <service
             android:name=".autobook.PaymentNotificationService"
             android:label="@string/notification_service_label"
-            android:exported="false"
+            android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
 
-        <!-- 无障碍读屏服务：仅限定支付宝与微信支付成功页面 -->
+        <!--
+            无障碍读屏服务：Android 12+ 必须设置 android:exported="true"
+            系统通过 android:permission="BIND_ACCESSIBILITY_SERVICE" 保护仅允许系统进程绑定
+        -->
         <service
             android:name=".autobook.PaymentAccessibilityService"
             android:label="@string/accessibility_service_label"
-            android:exported="false"
+            android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />

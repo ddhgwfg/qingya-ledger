@@ -69,6 +69,33 @@ describe('自动记账解析引擎', () => {
     expect(parsed?.amount).toBe(120);
   });
 
+  it('能精准解析真机微信 [2条] 通知与支付宝带话费券尾词通知', () => {
+    const realWechat = parsePaymentSignal(
+      {
+        channel: 'wechat',
+        rawText: '微信支付 [2条]微信支付: 已支付¥10.00',
+        detectedVia: 'notification',
+      },
+      DEFAULT_MERCHANT_RULES,
+    );
+    expect(realWechat).not.toBeNull();
+    expect(realWechat?.amount).toBe(10);
+    expect(realWechat?.type).toBe('expense');
+
+    const realAlipay = parsePaymentSignal(
+      {
+        channel: 'alipay',
+        rawText:
+          '交易提醒 你有一笔1.94元的支出，点击领1元话费券。使用花呗支付，请及时还款。',
+        detectedVia: 'notification',
+      },
+      DEFAULT_MERCHANT_RULES,
+    );
+    expect(realAlipay).not.toBeNull();
+    expect(realAlipay?.amount).toBe(1.94);
+    expect(realAlipay?.type).toBe('expense');
+  });
+
   it('无效文本返回 null', () => {
     expect(
       parsePaymentSignal(
